@@ -31,7 +31,7 @@ async function listar(req, res, next) {
 
 async function buscarPorId(req, res, next) {
   try {
-    const servico = await servicoService.buscarPorId(req.params.id);
+    const servico = await servicoService.buscarPorId(req.params.id, req.user);
     return res.status(200).json({
       success: true,
       data: servico
@@ -90,10 +90,28 @@ async function alocarFuncionarios(req, res, next) {
 
 async function adicionarDiaTrabalho(req, res, next) {
   try {
-    const servicoAtualizado = await servicoService.adicionarDiaTrabalho(req.params.id, req.body, req.user.id);
+    const servicoAtualizado = await servicoService.adicionarDiaTrabalho(req.params.id, req.body, req.user);
     return res.status(201).json({
       success: true,
       message: 'Apontamento registrado no diário de execução com sucesso.',
+      data: servicoAtualizado
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function atualizarDiaTrabalho(req, res, next) {
+  try {
+    const servicoAtualizado = await servicoService.atualizarDiaTrabalho(
+      req.params.id,
+      req.params.diaId,
+      req.body,
+      req.user
+    );
+    return res.status(200).json({
+      success: true,
+      message: 'Dia de trabalho atualizado com sucesso.',
       data: servicoAtualizado
     });
   } catch (error) {
@@ -130,5 +148,6 @@ module.exports = {
   reagendar,
   alocarFuncionarios,
   adicionarDiaTrabalho,
+  atualizarDiaTrabalho,
   alterarStatus
 };

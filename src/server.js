@@ -5,6 +5,7 @@ const { connectToDatabase, closeDatabase } = require('./config/database');
 const userModel = require('./models/userModel');
 const funcionarioModel = require('./models/funcionarioModel');
 const servicoModel = require('./models/servicoModel');
+const clienteModel = require('./models/clienteModel');
 const { seedAdmin } = require('./seeds/adminSeed');
 
 const PORT = process.env.PORT || 3000;
@@ -18,6 +19,7 @@ async function bootstrap() {
     await userModel.ensureIndexes();
     await funcionarioModel.ensureIndexes();
     await servicoModel.ensureIndexes();
+    await clienteModel.ensureIndexes();
 
     // 3. Executa a seed do administrador base se ainda não existir
     await seedAdmin();

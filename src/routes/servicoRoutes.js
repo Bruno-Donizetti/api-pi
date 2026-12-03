@@ -14,6 +14,7 @@ router.use(authMiddleware);
 router.get('/', servicoController.listar);
 router.get('/:id', servicoController.buscarPorId);
 router.post('/:id/dias-trabalho', servicoController.adicionarDiaTrabalho);
+router.patch('/:id/dias-trabalho/:diaId', servicoController.atualizarDiaTrabalho);
 
 /**
  * Rotas administrativas exclusivas do proprietário (admin)

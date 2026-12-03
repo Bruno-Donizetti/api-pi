@@ -1,12 +1,63 @@
 const { ObjectId } = require('mongodb');
 const servicoModel = require('../models/servicoModel');
 const funcionarioModel = require('../models/funcionarioModel');
+const clienteModel = require('../models/clienteModel');
 
 const STATUS_SERVICO_VALIDOS = ['agendado', 'em_andamento', 'concluido', 'cancelado'];
-const STATUS_DIA_VALIDOS = ['em_andamento', 'concluido', 'pendente', 'cancelado'];
+const STATUS_DIA_VALIDOS = ['agendado', 'em_andamento', 'concluido', 'pendente', 'cancelado'];
 
 /**
- * Valida a existência de uma lista de IDs de funcionários.
+ * Cria um erro HTTP padronizado para a camada de serviço.
+ */
+function createHttpError(message, status = 400) {
+  const error = new Error(message);
+  error.status = status;
+  return error;
+}
+
+/**
+ * Calcula o status geral do serviço com base nos dias de execução (RF16).
+ * Retorna "concluido" quando todos os dias estão concluídos, "em_andamento" quando há execução iniciada,
+ * ou null quando deve manter o status atual (ex: serviço cancelado ou todos os dias apenas agendados).
+ */
+function calcularStatusPorDias(diasTrabalho, statusAtual) {
+  if (statusAtual === 'cancelado' || !diasTrabalho || diasTrabalho.length === 0) {
+    return null;
+  }
+
+  const todosConcluidos = diasTrabalho.every((dia) => dia.status === 'concluido');
+  if (todosConcluidos) {
+    return 'concluido';
+  }
+
+  const execucaoIniciada = diasTrabalho.some((dia) => dia.status !== 'agendado');
+  if (execucaoIniciada) {
+    return 'em_andamento';
+  }
+
+  return null;
+}
+
+/**
+ * Garante que um usuário funcionário só acesse ou atualize serviços nos quais está alocado.
+ */
+async function garantirAcessoAoServico(servico, usuario) {
+  if (!usuario || usuario.role !== 'employee') {
+    return;
+  }
+
+  const funcionario = await funcionarioModel.findByUsuarioId(usuario.id);
+  const estaAlocado =
+    funcionario &&
+    (servico.funcionariosID || []).some((fId) => fId.toString() === funcionario._id.toString());
+
+  if (!estaAlocado) {
+    throw createHttpError('Acesso negado. Você não está alocado neste serviço.', 403);
+  }
+}
+
+/**
+ * Valida a existência de uma lista de IDs de funcionários ativos.
  */
 async function validarFuncionarios(funcionariosID) {
   if (!funcionariosID || !Array.isArray(funcionariosID)) {
@@ -15,22 +66,16 @@ async function validarFuncionarios(funcionariosID) {
 
   for (const id of funcionariosID) {
     if (!ObjectId.isValid(id)) {
-      const error = new Error(`ID de funcionário inválido: "${id}".`);
-      error.status = 400;
-      throw error;
+      throw createHttpError(`ID de funcionário inválido: "${id}".`, 400);
     }
 
     const funcionario = await funcionarioModel.findById(id);
     if (!funcionario) {
-      const error = new Error(`Funcionário com ID "${id}" não encontrado.`);
-      error.status = 404;
-      throw error;
+      throw createHttpError(`Funcionário com ID "${id}" não encontrado.`, 404);
     }
 
     if (!funcionario.ativo) {
-      const error = new Error(`O funcionário "${funcionario.nome}" está desativado e não pode ser alocado.`);
-      error.status = 400;
-      throw error;
+      throw createHttpError(`O funcionário "${funcionario.nome}" está desativado e não pode ser alocado.`, 400);
     }
   }
 
@@ -38,77 +83,127 @@ async function validarFuncionarios(funcionariosID) {
 }
 
 /**
+ * Valida se o clienteId informado (quando presente) existe na coleção de clientes.
+ */
+async function validarCliente(clienteId) {
+  if (clienteId === undefined || clienteId === null || clienteId === '') {
+    return null;
+  }
+
+  if (!ObjectId.isValid(clienteId)) {
+    throw createHttpError('ID de cliente inválido.', 400);
+  }
+
+  const cliente = await clienteModel.findById(clienteId);
+  if (!cliente) {
+    throw createHttpError('Cliente não encontrado.', 404);
+  }
+
+  return cliente._id;
+}
+
+/**
+ * Valida e normaliza a lista inicial de dias de trabalho informada no cadastro (RF02).
+ */
+function validarDiasTrabalhoIniciais(diasTrabalho, usuarioId) {
+  if (diasTrabalho === undefined || diasTrabalho === null) {
+    return [];
+  }
+
+  if (!Array.isArray(diasTrabalho)) {
+    throw createHttpError('O campo "diasTrabalho" deve ser uma lista de dias.', 400);
+  }
+
+  return diasTrabalho.map((dia, index) => {
+    if (!dia || !dia.data) {
+      throw createHttpError(`A data é obrigatória no item ${index + 1} de "diasTrabalho".`, 400);
+    }
+
+    const dataValida = new Date(dia.data);
+    if (isNaN(dataValida.getTime())) {
+      throw createHttpError(`Data inválida no item ${index + 1} de "diasTrabalho".`, 400);
+    }
+
+    const statusDia = dia.status || 'agendado';
+    if (!STATUS_DIA_VALIDOS.includes(statusDia)) {
+      throw createHttpError(
+        `Status inválido no dia ${index + 1}. Valores aceitos: ${STATUS_DIA_VALIDOS.join(', ')}.`,
+        400
+      );
+    }
+
+    return {
+      data: dataValida,
+      status: statusDia,
+      observacao: dia.observacao ? String(dia.observacao) : '',
+      registradoPor: usuarioId
+    };
+  });
+}
+
+/**
  * Cadastra um novo serviço no sistema.
  */
 async function cadastrar(dados, usuarioId) {
   if (!dados.titulo || dados.titulo.trim().length === 0) {
-    const error = new Error('O título do serviço é obrigatório.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('O título do serviço é obrigatório.', 400);
   }
 
   if (!dados.descricao || dados.descricao.trim().length === 0) {
-    const error = new Error('A descrição do serviço é obrigatória.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('A descrição do serviço é obrigatória.', 400);
   }
 
   if (!dados.dataInicio) {
-    const error = new Error('A data de início do serviço é obrigatória.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('A data de início do serviço é obrigatória.', 400);
   }
 
   const dataInicio = new Date(dados.dataInicio);
   if (isNaN(dataInicio.getTime())) {
-    const error = new Error('Data de início inválida.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('Data de início inválida.', 400);
   }
 
   let dataFim = null;
   if (dados.dataFim) {
     dataFim = new Date(dados.dataFim);
     if (isNaN(dataFim.getTime())) {
-      const error = new Error('Data de término inválida.');
-      error.status = 400;
-      throw error;
+      throw createHttpError('Data de término inválida.', 400);
     }
     if (dataFim < dataInicio) {
-      const error = new Error('A data de término não pode ser anterior à data de início.');
-      error.status = 400;
-      throw error;
+      throw createHttpError('A data de término não pode ser anterior à data de início.', 400);
     }
   }
 
   if (dados.valor !== undefined && dados.valor !== null) {
     const valorNum = Number(dados.valor);
     if (isNaN(valorNum) || valorNum < 0) {
-      const error = new Error('O valor do serviço deve ser um número maior ou igual a zero.');
-      error.status = 400;
-      throw error;
+      throw createHttpError('O valor do serviço deve ser um número maior ou igual a zero.', 400);
     }
   }
 
   if (dados.status && !STATUS_SERVICO_VALIDOS.includes(dados.status)) {
-    const error = new Error(`Status inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`);
-    error.status = 400;
-    throw error;
+    throw createHttpError(`Status inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`, 400);
   }
 
-  // Valida funcionários se informados
   if (dados.funcionariosID && dados.funcionariosID.length > 0) {
     await validarFuncionarios(dados.funcionariosID);
   }
 
+  const clienteObjectId = await validarCliente(dados.clienteId);
+  const diasIniciais = validarDiasTrabalhoIniciais(dados.diasTrabalho, usuarioId);
+  const statusInicial = dados.status || calcularStatusPorDias(diasIniciais, 'agendado') || 'agendado';
+
   return servicoModel.create({
     titulo: dados.titulo,
     descricao: dados.descricao,
+    tipoMovel: dados.tipoMovel || null,
+    endereco: dados.endereco || null,
     valor: dados.valor !== undefined ? Number(dados.valor) : 0,
     dataInicio,
     dataFim,
-    status: dados.status || 'agendado',
+    status: statusInicial,
+    clienteId: clienteObjectId,
     funcionariosID: dados.funcionariosID || [],
+    diasTrabalho: diasIniciais,
     criadoPor: usuarioId
   });
 }
@@ -121,9 +216,7 @@ async function listar(filtros = {}, usuario = null) {
 
   if (filtros.status) {
     if (!STATUS_SERVICO_VALIDOS.includes(filtros.status)) {
-      const error = new Error(`Filtro de status inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`);
-      error.status = 400;
-      throw error;
+      throw createHttpError(`Filtro de status inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`, 400);
     }
     queryFilters.status = filtros.status;
   }
@@ -132,14 +225,20 @@ async function listar(filtros = {}, usuario = null) {
   if (filtros.dataAte) queryFilters.dataAte = filtros.dataAte;
   if (filtros.busca) queryFilters.busca = filtros.busca.trim();
 
-  // Se o usuário logado for funcionário comum (employee), filtra apenas os serviços onde ele está alocado
+  if (filtros.clienteId) {
+    if (!ObjectId.isValid(filtros.clienteId)) {
+      throw createHttpError('ID de cliente inválido para filtro.', 400);
+    }
+    queryFilters.clienteId = filtros.clienteId;
+  }
+
+  // Funcionário comum visualiza apenas os serviços onde está alocado
   if (usuario && usuario.role === 'employee') {
     const funcionario = await funcionarioModel.findByUsuarioId(usuario.id);
-    if (funcionario) {
-      queryFilters.funcionarioId = funcionario._id;
-    } else {
-      return []; // Funcionário sem registro associado
+    if (!funcionario) {
+      return [];
     }
+    queryFilters.funcionarioId = funcionario._id;
   } else if (filtros.funcionarioId) {
     queryFilters.funcionarioId = filtros.funcionarioId;
   }
@@ -148,23 +247,33 @@ async function listar(filtros = {}, usuario = null) {
 }
 
 /**
- * Busca serviço por ID e enriquece com dados resumidos dos funcionários alocados.
+ * Busca serviço por ID e enriquece com dados resumidos do cliente e dos funcionários alocados.
  */
-async function buscarPorId(id) {
+async function buscarPorId(id, usuario = null) {
   if (!ObjectId.isValid(id)) {
-    const error = new Error('ID de serviço inválido.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('ID de serviço inválido.', 400);
   }
 
   const servico = await servicoModel.findById(id);
   if (!servico) {
-    const error = new Error('Serviço não encontrado.');
-    error.status = 404;
-    throw error;
+    throw createHttpError('Serviço não encontrado.', 404);
   }
 
-  // Popula dados dos funcionários alocados
+  await garantirAcessoAoServico(servico, usuario);
+
+  let clienteDetalhes = null;
+  if (servico.clienteId) {
+    const c = await clienteModel.findById(servico.clienteId);
+    if (c) {
+      clienteDetalhes = {
+        id: c._id,
+        nome: c.nome,
+        telefone: c.telefone,
+        endereco: c.endereco
+      };
+    }
+  }
+
   const funcionariosDetalhes = [];
   if (servico.funcionariosID && servico.funcionariosID.length > 0) {
     for (const fId of servico.funcionariosID) {
@@ -182,42 +291,49 @@ async function buscarPorId(id) {
 
   return {
     ...servico,
+    cliente: clienteDetalhes,
     equipe: funcionariosDetalhes
   };
 }
 
 /**
- * Atualiza campos gerais (título, descrição, valor).
+ * Atualiza campos gerais (título, descrição, tipoMovel, endereco, valor, clienteId).
  */
 async function atualizar(id, dados) {
-  await buscarPorId(id); // Garante existência
+  await buscarPorId(id);
 
   const camposAtualizacao = {};
 
   if (dados.titulo !== undefined) {
     if (!dados.titulo.trim()) {
-      const error = new Error('O título do serviço não pode ser vazio.');
-      error.status = 400;
-      throw error;
+      throw createHttpError('O título do serviço não pode ser vazio.', 400);
     }
     camposAtualizacao.titulo = dados.titulo.trim();
   }
 
   if (dados.descricao !== undefined) {
     if (!dados.descricao.trim()) {
-      const error = new Error('A descrição do serviço não pode ser vazia.');
-      error.status = 400;
-      throw error;
+      throw createHttpError('A descrição do serviço não pode ser vazia.', 400);
     }
     camposAtualizacao.descricao = dados.descricao.trim();
+  }
+
+  if (dados.tipoMovel !== undefined) {
+    camposAtualizacao.tipoMovel = dados.tipoMovel ? dados.tipoMovel.trim() : null;
+  }
+
+  if (dados.endereco !== undefined) {
+    camposAtualizacao.endereco = dados.endereco ? dados.endereco.trim() : null;
+  }
+
+  if (dados.clienteId !== undefined) {
+    camposAtualizacao.clienteId = await validarCliente(dados.clienteId);
   }
 
   if (dados.valor !== undefined && dados.valor !== null) {
     const valorNum = Number(dados.valor);
     if (isNaN(valorNum) || valorNum < 0) {
-      const error = new Error('O valor do serviço deve ser um número maior ou igual a zero.');
-      error.status = 400;
-      throw error;
+      throw createHttpError('O valor do serviço deve ser um número maior ou igual a zero.', 400);
     }
     camposAtualizacao.valor = valorNum;
   }
@@ -232,23 +348,21 @@ async function reagendar(id, { dataInicio, dataFim }) {
   const servico = await buscarPorId(id);
 
   if (!dataInicio) {
-    const error = new Error('Nova data de início é obrigatória para reagendamento.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('Nova data de início é obrigatória para reagendamento.', 400);
   }
 
   const novaDataInicio = new Date(dataInicio);
   if (isNaN(novaDataInicio.getTime())) {
-    const error = new Error('Data de início inválida.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('Data de início inválida.', 400);
   }
 
-  let novaDataFim = dataFim !== undefined ? (dataFim ? new Date(dataFim) : null) : servico.dataFim;
+  const novaDataFim = dataFim !== undefined ? (dataFim ? new Date(dataFim) : null) : servico.dataFim;
+  if (novaDataFim && isNaN(novaDataFim.getTime())) {
+    throw createHttpError('Data de término inválida.', 400);
+  }
+
   if (novaDataFim && novaDataFim < novaDataInicio) {
-    const error = new Error('A data de término não pode ser anterior à nova data de início.');
-    error.status = 400;
-    throw error;
+    throw createHttpError('A data de término não pode ser anterior à nova data de início.', 400);
   }
 
   return servicoModel.reagendar(id, { dataInicio: novaDataInicio, dataFim: novaDataFim });
@@ -265,39 +379,38 @@ async function alocarFuncionarios(id, funcionariosID) {
 }
 
 /**
- * Registra um dia de trabalho no diário de execução.
+ * Registra um dia de trabalho no diário de execução e recalcula o status geral do serviço.
  */
-async function adicionarDiaTrabalho(id, dadosDia, usuarioId) {
-  const servico = await buscarPorId(id);
+async function adicionarDiaTrabalho(id, dadosDia, usuario) {
+  const servico = await buscarPorId(id, usuario);
 
   if (!dadosDia.status || !STATUS_DIA_VALIDOS.includes(dadosDia.status)) {
-    const error = new Error(`Status do dia de trabalho inválido. Valores aceitos: ${STATUS_DIA_VALIDOS.join(', ')}.`);
-    error.status = 400;
-    throw error;
+    throw createHttpError(
+      `Status do dia de trabalho inválido. Valores aceitos: ${STATUS_DIA_VALIDOS.join(', ')}.`,
+      400
+    );
   }
 
   let dataDia = new Date();
   if (dadosDia.data) {
     dataDia = new Date(dadosDia.data);
     if (isNaN(dataDia.getTime())) {
-      const error = new Error('Data do dia de trabalho inválida.');
-      error.status = 400;
-      throw error;
+      throw createHttpError('Data do dia de trabalho inválida.', 400);
     }
   }
 
-  // Opcionalmente atualiza o status geral do serviço
   let novoStatusServico = null;
   if (dadosDia.atualizarStatusServico) {
     if (!STATUS_SERVICO_VALIDOS.includes(dadosDia.atualizarStatusServico)) {
-      const error = new Error(`Status de serviço inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`);
-      error.status = 400;
-      throw error;
+      throw createHttpError(
+        `Status de serviço inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`,
+        400
+      );
     }
     novoStatusServico = dadosDia.atualizarStatusServico;
-  } else if (servico.status === 'agendado') {
-    // Se ainda estava apenas agendado e iniciou um dia, avança para "em_andamento"
-    novoStatusServico = 'em_andamento';
+  } else {
+    const diasAtualizados = [...(servico.diasTrabalho || []), { status: dadosDia.status }];
+    novoStatusServico = calcularStatusPorDias(diasAtualizados, servico.status);
   }
 
   return servicoModel.adicionarDiaTrabalho(
@@ -306,10 +419,73 @@ async function adicionarDiaTrabalho(id, dadosDia, usuarioId) {
       data: dataDia,
       status: dadosDia.status,
       observacao: dadosDia.observacao || '',
-      registradoPor: usuarioId
+      registradoPor: usuario.id
     },
     novoStatusServico
   );
+}
+
+/**
+ * Atualiza (finaliza ou reagenda) um dia de trabalho específico do serviço e recalcula o status geral.
+ */
+async function atualizarDiaTrabalho(id, diaId, dadosDia, usuario) {
+  if (!ObjectId.isValid(diaId)) {
+    throw createHttpError('ID do dia de trabalho inválido.', 400);
+  }
+
+  const servico = await buscarPorId(id, usuario);
+  const diasAtuais = servico.diasTrabalho || [];
+  const indiceDia = diasAtuais.findIndex((dia) => dia._id.toString() === diaId);
+
+  if (indiceDia === -1) {
+    throw createHttpError('Dia de trabalho não encontrado neste serviço.', 404);
+  }
+
+  const camposDia = {};
+
+  if (dadosDia.data !== undefined) {
+    const novaData = new Date(dadosDia.data);
+    if (isNaN(novaData.getTime())) {
+      throw createHttpError('Data do dia de trabalho inválida.', 400);
+    }
+    camposDia.data = novaData;
+  }
+
+  if (dadosDia.status !== undefined) {
+    if (!STATUS_DIA_VALIDOS.includes(dadosDia.status)) {
+      throw createHttpError(
+        `Status do dia de trabalho inválido. Valores aceitos: ${STATUS_DIA_VALIDOS.join(', ')}.`,
+        400
+      );
+    }
+    camposDia.status = dadosDia.status;
+  }
+
+  if (dadosDia.observacao !== undefined) {
+    camposDia.observacao = String(dadosDia.observacao);
+  }
+
+  if (Object.keys(camposDia).length === 0) {
+    throw createHttpError('Informe ao menos um campo para atualizar (data, status ou observacao).', 400);
+  }
+
+  let novoStatusServico = null;
+  if (dadosDia.atualizarStatusServico) {
+    if (!STATUS_SERVICO_VALIDOS.includes(dadosDia.atualizarStatusServico)) {
+      throw createHttpError(
+        `Status de serviço inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`,
+        400
+      );
+    }
+    novoStatusServico = dadosDia.atualizarStatusServico;
+  } else if (camposDia.status !== undefined) {
+    const diasSimulados = diasAtuais.map((dia, index) =>
+      index === indiceDia ? { ...dia, status: camposDia.status } : dia
+    );
+    novoStatusServico = calcularStatusPorDias(diasSimulados, servico.status);
+  }
+
+  return servicoModel.atualizarDiaTrabalho(id, diaId, camposDia, novoStatusServico);
 }
 
 /**
@@ -319,9 +495,7 @@ async function alterarStatus(id, status) {
   await buscarPorId(id);
 
   if (!STATUS_SERVICO_VALIDOS.includes(status)) {
-    const error = new Error(`Status de serviço inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`);
-    error.status = 400;
-    throw error;
+    throw createHttpError(`Status de serviço inválido. Valores aceitos: ${STATUS_SERVICO_VALIDOS.join(', ')}.`, 400);
   }
 
   return servicoModel.alterarStatus(id, status);
@@ -335,5 +509,6 @@ module.exports = {
   reagendar,
   alocarFuncionarios,
   adicionarDiaTrabalho,
+  atualizarDiaTrabalho,
   alterarStatus
 };

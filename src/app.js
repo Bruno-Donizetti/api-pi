@@ -1,11 +1,15 @@
 const express = require('express');
+const corsMiddleware = require('./middlewares/corsMiddleware');
 const authRoutes = require('./routes/authRoutes');
 const funcionarioRoutes = require('./routes/funcionarioRoutes');
 const servicoRoutes = require('./routes/servicoRoutes');
+const clienteRoutes = require('./routes/clienteRoutes');
+const agendaRoutes = require('./routes/agendaRoutes');
 
 const app = express();
 
 // Middlewares essenciais
+app.use(corsMiddleware);
 app.use(express.json());
 
 // Rota de Health Check
@@ -21,6 +25,8 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/funcionarios', funcionarioRoutes);
 app.use('/api/servicos', servicoRoutes);
+app.use('/api/clientes', clienteRoutes);
+app.use('/api/agenda', agendaRoutes);
 
 // Rota não encontrada (404)
 app.use((req, res) => {

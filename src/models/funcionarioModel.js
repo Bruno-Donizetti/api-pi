@@ -139,11 +139,22 @@ async function findByUsuarioId(usuarioId) {
   return collection.findOne({ usuarioId: userObjectId });
 }
 
+/**
+ * Busca múltiplos funcionários a partir de uma lista de IDs.
+ */
+async function findByIds(ids = []) {
+  if (!ids.length) return [];
+  const collection = getCollection();
+  const objectIds = ids.map((id) => (typeof id === 'string' ? new ObjectId(id) : id));
+  return collection.find({ _id: { $in: objectIds } }).toArray();
+}
+
 module.exports = {
   ensureIndexes,
   create,
   findAll,
   findById,
+  findByIds,
   findByCpf,
   findByUsuarioId,
   update,

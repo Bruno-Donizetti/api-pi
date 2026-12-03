@@ -1,0 +1,151 @@
+{
+  "info": {
+    "_postman_id": "d6e5f4a3-b2c1-4d0e-9f8a-7b6c5d4e3f2a",
+    "name": "API Gerenciamento Empresa - Módulo de Agenda",
+    "description": "Collection contendo exclusivamente os endpoints da funcionalidade de Agenda (dia, semana, mês) e Próximos Compromissos.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "5.1 Agenda por Dia",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/agenda?visao=dia&data=2026-10-10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "agenda"
+          ],
+          "query": [
+            {
+              "key": "visao",
+              "value": "dia"
+            },
+            {
+              "key": "data",
+              "value": "2026-10-10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5.2 Agenda por Semana",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/agenda?visao=semana&data=2026-10-10",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "agenda"
+          ],
+          "query": [
+            {
+              "key": "visao",
+              "value": "semana"
+            },
+            {
+              "key": "data",
+              "value": "2026-10-10"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5.3 Agenda por Mês",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/agenda?visao=mes&data=2026-10-01",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "agenda"
+          ],
+          "query": [
+            {
+              "key": "visao",
+              "value": "mes"
+            },
+            {
+              "key": "data",
+              "value": "2026-10-01"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "5.4 Próximos Compromissos",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/agenda/proximos?limite=10&aPartirDe=2026-10-01T00:00:00.000Z",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "agenda",
+            "proximos"
+          ],
+          "query": [
+            {
+              "key": "limite",
+              "value": "10"
+            },
+            {
+              "key": "aPartirDe",
+              "value": "2026-10-01T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
