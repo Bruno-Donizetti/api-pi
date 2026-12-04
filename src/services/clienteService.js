@@ -109,9 +109,34 @@ async function atualizar(id, dados) {
   return clienteModel.update(id, camposAtualizacao);
 }
 
+/**
+ * Exclui um cliente que não possua serviços vinculados.
+ */
+async function excluir(id) {
+  if (!ObjectId.isValid(id)) {
+    throw createHttpError('ID de cliente inválido.', 400);
+  }
+
+  const cliente = await clienteModel.findById(id);
+  if (!cliente) {
+    throw createHttpError('Cliente não encontrado.', 404);
+  }
+
+  const servicosVinculados = await servicoModel.findAll({ clienteId: id });
+  if (servicosVinculados.length > 0) {
+    throw createHttpError(
+      'Não é possível excluir o cliente porque existem serviços vinculados a ele.',
+      409
+    );
+  }
+
+  await clienteModel.remove(id);
+}
+
 module.exports = {
   cadastrar,
   listar,
   buscarPorId,
-  atualizar
+  atualizar,
+  excluir
 };

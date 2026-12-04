@@ -101,11 +101,21 @@ async function update(id, updateData) {
   return findById(objectId);
 }
 
+/**
+ * Exclui um cliente pelo ID.
+ */
+async function remove(id) {
+  const collection = getCollection();
+  const result = await collection.deleteOne({ _id: toObjectId(id) });
+  return result.deletedCount > 0;
+}
+
 module.exports = {
   ensureIndexes,
   create,
   findAll,
   findById,
   findByIds,
-  update
+  update,
+  remove
 };

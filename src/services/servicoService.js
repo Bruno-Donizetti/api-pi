@@ -342,6 +342,22 @@ async function atualizar(id, dados) {
 }
 
 /**
+ * Exclui um serviço existente.
+ */
+async function excluir(id) {
+  if (!ObjectId.isValid(id)) {
+    throw createHttpError('ID de serviço inválido.', 400);
+  }
+
+  const servico = await servicoModel.findById(id);
+  if (!servico) {
+    throw createHttpError('Serviço não encontrado.', 404);
+  }
+
+  await servicoModel.remove(id);
+}
+
+/**
  * Reagenda o serviço (altera dataInicio e/ou dataFim).
  */
 async function reagendar(id, { dataInicio, dataFim }) {
@@ -506,6 +522,7 @@ module.exports = {
   listar,
   buscarPorId,
   atualizar,
+  excluir,
   reagendar,
   alocarFuncionarios,
   adicionarDiaTrabalho,

@@ -21,6 +21,7 @@ router.patch('/:id/dias-trabalho/:diaId', servicoController.atualizarDiaTrabalho
  */
 router.post('/', requireRole('admin'), servicoController.cadastrar);
 router.put('/:id', requireRole('admin'), servicoController.atualizar);
+router.delete('/:id', requireRole('admin'), servicoController.excluir);
 router.patch('/:id/reagendar', requireRole('admin'), servicoController.reagendar);
 router.patch('/:id/funcionarios', requireRole('admin'), servicoController.alocarFuncionarios);
 router.patch('/:id/status', requireRole('admin'), servicoController.alterarStatus);

@@ -54,9 +54,22 @@ async function atualizar(req, res, next) {
   }
 }
 
+async function excluir(req, res, next) {
+  try {
+    await clienteService.excluir(req.params.id);
+    return res.status(200).json({
+      success: true,
+      message: 'Cliente excluído com sucesso.'
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 module.exports = {
   cadastrar,
   listar,
   buscarPorId,
-  atualizar
+  atualizar,
+  excluir
 };

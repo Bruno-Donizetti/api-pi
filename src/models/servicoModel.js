@@ -136,6 +136,15 @@ async function update(id, dadosAtualizacao) {
 }
 
 /**
+ * Exclui um serviço pelo ID.
+ */
+async function remove(id) {
+  const collection = getCollection();
+  const result = await collection.deleteOne({ _id: toObjectId(id) });
+  return result.deletedCount > 0;
+}
+
+/**
  * Reagenda as datas previstas do serviço.
  */
 async function reagendar(id, { dataInicio, dataFim }) {
@@ -288,6 +297,7 @@ module.exports = {
   findByPeriodo,
   findById,
   update,
+  remove,
   reagendar,
   alocarFuncionarios,
   adicionarDiaTrabalho,

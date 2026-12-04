@@ -54,6 +54,18 @@ async function atualizar(req, res, next) {
   }
 }
 
+async function excluir(req, res, next) {
+  try {
+    await servicoService.excluir(req.params.id);
+    return res.status(200).json({
+      success: true,
+      message: 'Serviço excluído com sucesso.'
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 async function reagendar(req, res, next) {
   try {
     const servicoReagendado = await servicoService.reagendar(req.params.id, req.body);
@@ -145,6 +157,7 @@ module.exports = {
   listar,
   buscarPorId,
   atualizar,
+  excluir,
   reagendar,
   alocarFuncionarios,
   adicionarDiaTrabalho,
